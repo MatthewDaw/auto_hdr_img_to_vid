@@ -19,7 +19,7 @@ import argparse
 import os
 from pathlib import Path
 
-from .assemble import assemble, reconcile_shot_count
+from .assemble import assemble, reconcile_shot_count, transition_for
 from .beatgrid import compute_beat_grid
 from .classify import classify_folder
 from .grade import grade_photo
@@ -85,6 +85,7 @@ def run_pipeline(
     router: MovementRouter | None = None,
     i2v_available: bool | None = None,
     lut_path: str | None = None,
+    crossfade_s: float = 0.0,
     log=print,
 ) -> str:
     """Run the full photo-to-video pipeline. Returns the output video path.
@@ -165,12 +166,20 @@ def run_pipeline(
         spec.song_path, beat_cut_every_n=spec.beat_cut_every_n, fps=spec.fps
     )
     durations = _slot_durations_for_shots(spec, grid.slot_durations)
+    # Motion-matched transitions: each cut continues the outgoing shot's move.
+    transitions = (
+        [transition_for(b.shot.movement_type) for b in bindings[:-1]]
+        if crossfade_s > 0
+        else None
+    )
     out = assemble(
         seamed,
         durations,
         spec.song_path,
         str(out_path),
         fps=spec.fps,
+        crossfade_s=crossfade_s,
+        transitions=transitions,
         work_dir=str(work),
     )
     log(f"[6/6] assembled -> {out}")
@@ -200,6 +209,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--work-dir", default=None, help="intermediate artifacts dir")
     parser.add_argument("--lut", default=None, help="optional .cube grade LUT")
     parser.add_argument(
+        "--crossfade",
+        type=float,
+        default=0.0,
+        help="transition duration in seconds (0 = hard cuts; e.g. 0.4 for "
+        "motion-matched moving transitions between shots)",
+    )
+    parser.add_argument(
         "--no-i2v",
         action="store_true",
         help="disable image-to-video hero shots (depth-warp fallback only)",
@@ -217,6 +233,7 @@ def main(argv: list[str] | None = None) -> int:
         work_dir=args.work_dir,
         i2v_available=i2v_available,
         lut_path=args.lut,
+        crossfade_s=args.crossfade,
     )
     print(out)
     return 0

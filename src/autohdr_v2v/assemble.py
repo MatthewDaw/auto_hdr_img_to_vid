@@ -209,6 +209,7 @@ def assemble(
     *,
     fps: int,
     crossfade_s: float = 0.0,
+    transitions: list[str] | None = None,
     work_dir: str | Path | None = None,
 ) -> str:
     """Trim, concatenate, and mux clips into a final mp4 at ``out_path``.
@@ -216,6 +217,8 @@ def assemble(
     ``clip_paths`` and ``slot_durations`` are parallel lists in shot order.
     Defaults to hard cuts (concat demuxer); a positive ``crossfade_s`` switches
     to an ``xfade`` chain with the crossfade subtracted from adjoining slots.
+    ``transitions`` (length len(clips)-1) sets the xfade transition per cut;
+    when None, every cut uses a plain dissolve.
 
     Raises FileNotFoundError if any listed clip is missing (so a dropped clip
     fails loudly rather than yielding a truncated video).
@@ -242,7 +245,11 @@ def assemble(
     silent_video = str(work / "_assembled.mp4")
 
     if crossfade_s > 0 and len(trimmed) >= 2:
-        run_ffmpeg(_xfade_cmd(trimmed, slot_durations, crossfade_s, fps, silent_video))
+        run_ffmpeg(
+            _xfade_cmd(
+                trimmed, slot_durations, crossfade_s, fps, silent_video, transitions
+            )
+        )
     else:
         list_path = work / "_concat.txt"
         # Absolute paths: the concat demuxer resolves relative entries against
@@ -270,26 +277,70 @@ def assemble(
     return out_path
 
 
+# Map each movement to an xfade transition that continues its motion through
+# the cut, so the camera appears to carry into the next room rather than jump.
+MOVEMENT_TRANSITIONS: dict[str, str] = {
+    "dolly_in": "smoothright",
+    "push_in": "smoothright",
+    "dolly_out": "smoothleft",
+    "truck_left": "slideleft",
+    "truck_right": "slideright",
+    "slow_pan": "smoothleft",
+    "crane_up": "slideup",
+    "crane_down": "slidedown",
+    "orbit": "fadeblack",
+    "reveal": "fade",
+    "fire_water": "fade",
+    "sky_hyperlapse": "fade",
+}
+DEFAULT_TRANSITION = "fade"
+
+
+def transition_for(movement_type: str) -> str:
+    """Pick the transition that visually continues a movement through the cut."""
+    return MOVEMENT_TRANSITIONS.get(movement_type, DEFAULT_TRANSITION)
+
+
 def _xfade_cmd(
     clips: list[str],
     durations: list[float],
     crossfade_s: float,
     fps: int,
     out_path: str,
+    transitions: list[str] | None = None,
 ) -> list[str]:
-    """Build a chained ``xfade`` ffmpeg command for hard-to-soft transitions."""
+    """Build a chained ``xfade`` ffmpeg command with per-boundary transitions.
+
+    `transitions[i]` is the transition applied at the cut between clip i and
+    i+1 (length == len(clips) - 1). Defaults to a plain dissolve everywhere.
+    Inputs are pre-normalized (fps/timebase/SAR/pixfmt) so xfade chains cleanly.
+    """
     offsets = xfade_offsets(durations, crossfade_s)
+    n_boundaries = len(offsets)
+    if transitions is None:
+        transitions = [DEFAULT_TRANSITION] * n_boundaries
+    if len(transitions) != n_boundaries:
+        raise ValueError(
+            f"expected {n_boundaries} transitions, got {len(transitions)}"
+        )
+
     cmd: list[str] = ["ffmpeg", "-y"]
     for c in clips:
         cmd += ["-i", c]
 
     filters: list[str] = []
-    prev = "0:v"
-    for i, off in enumerate(offsets):
-        out_label = "vout" if i == len(offsets) - 1 else f"v{i}"
+    # Normalize every input so xfade's inputs agree on fps/timebase/SAR/pixfmt.
+    for i in range(len(clips)):
         filters.append(
-            f"[{prev}][{i + 1}:v]"
-            f"xfade=transition=fade:duration={crossfade_s:.4f}:offset={off:.4f}"
+            f"[{i}:v]fps={fps},settb=AVTB,setsar=1,format=yuv420p[p{i}]"
+        )
+
+    prev = "p0"
+    for i, off in enumerate(offsets):
+        out_label = "vout" if i == n_boundaries - 1 else f"v{i}"
+        filters.append(
+            f"[{prev}][p{i + 1}]"
+            f"xfade=transition={transitions[i]}:duration={crossfade_s:.4f}:offset={off:.4f}"
             f"[{out_label}]"
         )
         prev = out_label

@@ -69,11 +69,14 @@ def _patch_stages(monkeypatch, *, router, captured=None):
     def fake_compute_beat_grid(song_path, *, beat_cut_every_n, fps, offset_s=-0.040):
         return _FakeGrid()
 
-    def fake_assemble(clip_paths, slot_durations, song_path, out_path, *, fps, crossfade_s=0.0, work_dir=None):
+    def fake_assemble(clip_paths, slot_durations, song_path, out_path, *, fps,
+                      crossfade_s=0.0, transitions=None, work_dir=None):
         captured["assemble"] = {
             "clips": list(clip_paths),
             "durations": list(slot_durations),
             "out": out_path,
+            "crossfade_s": crossfade_s,
+            "transitions": transitions,
         }
         Path(out_path).write_bytes(b"MP4")
         return out_path
@@ -107,6 +110,43 @@ def test_end_to_end_with_mocked_engines(tmp_path, monkeypatch):
     assert len(router.calls) == 2
     assert captured["assemble"]["clips"] == ["seam::clip::dolly_in", "seam::clip::orbit"]
     assert captured["assemble"]["durations"] == [2.0, 2.0]
+
+
+def test_crossfade_builds_motion_matched_transitions(tmp_path, monkeypatch):
+    style = _write_style(
+        tmp_path,
+        [
+            {"room_type": "exterior", "movement_type": "dolly_in", "duration_s": 3.0},
+            {"room_type": "living", "movement_type": "truck_left", "duration_s": 3.0},
+            {"room_type": "kitchen", "movement_type": "push_in", "duration_s": 3.0},
+        ],
+    )
+    photos = _photos_dir(tmp_path)
+    router = _FakeRouter()
+    captured = _patch_stages(monkeypatch, router=router)
+
+    out = tmp_path / "out.mp4"
+    pipeline.run_pipeline(photos, style, out, router=router, crossfade_s=0.4,
+                          log=lambda *a: None)
+
+    a = captured["assemble"]
+    assert a["crossfade_s"] == 0.4
+    # one transition per cut (n-1), matched to the outgoing shot's movement
+    assert a["transitions"] == ["smoothright", "slideleft"]
+
+
+def test_hard_cuts_pass_no_transitions(tmp_path, monkeypatch):
+    style = _write_style(
+        tmp_path,
+        [{"room_type": "kitchen", "movement_type": "dolly_in", "duration_s": 2.0}],
+    )
+    photos = _photos_dir(tmp_path)
+    router = _FakeRouter()
+    captured = _patch_stages(monkeypatch, router=router)
+    pipeline.run_pipeline(photos, style, tmp_path / "out.mp4", router=router,
+                          log=lambda *a: None)
+    assert captured["assemble"]["crossfade_s"] == 0.0
+    assert captured["assemble"]["transitions"] is None
 
 
 def test_i2v_disabled_completes_via_depth_warp_fallback(tmp_path, monkeypatch):

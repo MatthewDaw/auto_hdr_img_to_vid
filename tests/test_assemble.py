@@ -11,6 +11,40 @@ from autohdr_v2v import assemble as A
 
 
 # --------------------------------------------------------------------------- #
+# Transitions.
+# --------------------------------------------------------------------------- #
+def test_transition_for_matches_movement_direction():
+    assert A.transition_for("truck_left") == "slideleft"
+    assert A.transition_for("truck_right") == "slideright"
+    assert A.transition_for("crane_up") == "slideup"
+    assert A.transition_for("dolly_in") == "smoothright"
+    # unknown movement falls back to a plain dissolve
+    assert A.transition_for("nonsense") == A.DEFAULT_TRANSITION
+
+
+def test_xfade_cmd_uses_per_boundary_transitions():
+    cmd = A._xfade_cmd(
+        ["a.mp4", "b.mp4", "c.mp4"],
+        [2.0, 2.0, 2.0],
+        0.4,
+        24,
+        "out.mp4",
+        transitions=["slideleft", "smoothright"],
+    )
+    fc = cmd[cmd.index("-filter_complex") + 1]
+    assert "xfade=transition=slideleft" in fc
+    assert "xfade=transition=smoothright" in fc
+    # inputs are pre-normalized so xfade chains cleanly
+    assert "setsar=1" in fc and "settb=AVTB" in fc
+
+
+def test_xfade_cmd_rejects_wrong_transition_count():
+    with pytest.raises(ValueError, match="transitions"):
+        A._xfade_cmd(["a.mp4", "b.mp4", "c.mp4"], [2.0, 2.0, 2.0], 0.4, 24,
+                     "out.mp4", transitions=["slideleft"])
+
+
+# --------------------------------------------------------------------------- #
 # Pure helpers.
 # --------------------------------------------------------------------------- #
 def test_covers_AE3_hard_cut_boundaries_equal_cumulative_slot_sums():
