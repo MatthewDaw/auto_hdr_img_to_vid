@@ -1,0 +1,17 @@
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+
+# Working / generated artifacts
+work/
+out/
+*.mp4
+spikes/
+
+# OS
+.DS_Store

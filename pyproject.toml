@@ -1,0 +1,33 @@
+[project]
+name = "auto-hdr-img-to-vid"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy",
+    "pillow",
+    "opencv-python",
+    "librosa",
+    "requests",
+    "google-genai",
+    "fal-client",
+    "transformers",
+    "torch",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+]
+
+[project.scripts]
+autohdr-v2v = "autohdr_v2v.pipeline:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
