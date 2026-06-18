@@ -352,6 +352,10 @@ def _xfade_cmd(
         "[vout]",
         "-r",
         str(fps),
+        # Force 4:2:0 chroma; xfade can emit yuv444p, which many players
+        # (e.g. Windows' built-in) refuse to decode.
+        "-pix_fmt",
+        "yuv420p",
         "-an",
         out_path,
     ]
