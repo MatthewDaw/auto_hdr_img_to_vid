@@ -245,7 +245,10 @@ def assemble(
         run_ffmpeg(_xfade_cmd(trimmed, slot_durations, crossfade_s, fps, silent_video))
     else:
         list_path = work / "_concat.txt"
-        list_path.write_text(concat_file_contents(trimmed), encoding="utf-8")
+        # Absolute paths: the concat demuxer resolves relative entries against
+        # the list file's own directory, not the cwd.
+        abs_trimmed = [str(Path(t).resolve()) for t in trimmed]
+        list_path.write_text(concat_file_contents(abs_trimmed), encoding="utf-8")
         run_ffmpeg(
             [
                 "ffmpeg",
