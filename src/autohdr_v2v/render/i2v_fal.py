@@ -55,7 +55,7 @@ PROMPT_TEMPLATES: dict[str, str] = {
 
 # Polling configuration for the async fal job.
 _POLL_INTERVAL_S = 5.0
-_POLL_TIMEOUT_S = 600.0
+_POLL_TIMEOUT_S = 900.0  # Kling Pro can queue + render well past 10 min under load
 
 
 class I2VRenderError(RuntimeError):
@@ -188,11 +188,20 @@ class FalKlingRenderer:
 
 
 def _status_name(status: object) -> str:
-    """Normalize a fal status (enum/object/string) to its uppercase name."""
+    """Normalize a fal status to its uppercase name.
+
+    fal_client returns status *dataclasses* (`Queued`, `InProgress`,
+    `Completed`) that carry no ``.name``/``.status`` string, so the class name
+    is the reliable signal. We still honor a string ``.name``/``.status`` first
+    for enum-style or test-fake statuses.
+    """
     for attr in ("name", "status"):
         value = getattr(status, attr, None)
         if isinstance(value, str):
             return value.upper()
+    type_name = type(status).__name__
+    if type_name in ("Completed", "InProgress", "Queued", "Failed"):
+        return type_name.upper()
     return str(status).rsplit(".", 1)[-1].upper()
 
 

@@ -27,6 +27,24 @@ from autohdr_v2v.render.i2v_fal import (  # noqa: E402
 from autohdr_v2v.stylespec import Shot  # noqa: E402
 
 
+def test_status_name_recognizes_fal_dataclass_status():
+    # Regression: fal_client returns Completed/InProgress/Queued dataclasses with
+    # no .name/.status string; the poller must still detect completion by class.
+    class Completed:  # mimics fal_client.Completed
+        pass
+
+    class InProgress:
+        pass
+
+    assert i2v_fal._status_name(Completed()) == "COMPLETED"
+    assert i2v_fal._status_name(InProgress()) == "INPROGRESS"
+    # enum/string-style status still honored
+    class E:
+        name = "completed"
+
+    assert i2v_fal._status_name(E()) == "COMPLETED"
+
+
 # --------------------------------------------------------------------------- #
 # Fakes                                                                        #
 # --------------------------------------------------------------------------- #
