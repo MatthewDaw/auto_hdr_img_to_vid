@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AutoHDR Photo-to-Video — Algorithm Explainer</title>
+<style>
+  :root{
+    --bg:#0b0e14; --panel:#121826; --ink:#e8edf6; --muted:#9aa7bd;
+    --accent:#6aa9ff; --accent2:#7ee0c0; --warn:#ffb86b; --line:#243049;
+    --depth:#6aa9ff; --i2v:#c08cff; --audio:#7ee0c0; --asm:#ffb86b;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:radial-gradient(1200px 700px at 70% -10%,#16203a 0%,var(--bg) 55%);
+    color:var(--ink); font:16px/1.5 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased; overflow:hidden;
+  }
+  .deck{height:100vh;display:flex;flex-direction:column}
+  header.bar{
+    display:flex;align-items:center;gap:14px;padding:14px 26px;border-bottom:1px solid var(--line);
+    background:rgba(10,14,22,.6);backdrop-filter:blur(6px)
+  }
+  .logo{font-weight:800;letter-spacing:.3px}
+  .logo b{color:var(--accent)}
+  .bar .sub{color:var(--muted);font-size:13px}
+  .spacer{flex:1}
+  button{
+    font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);
+    padding:8px 14px;border-radius:10px;cursor:pointer;transition:.15s
+  }
+  button:hover{border-color:var(--accent);color:#fff}
+  button.primary{background:linear-gradient(180deg,#2b62c9,#244fa0);border-color:#3a6fd0}
+  button[aria-pressed="true"]{border-color:var(--accent2);color:var(--accent2)}
+  .stage{flex:1;display:grid;place-items:center;padding:24px;position:relative;overflow:hidden}
+  .slide{
+    width:min(1040px,94vw);background:linear-gradient(180deg,#121a2b,#0e1422);
+    border:1px solid var(--line);border-radius:18px;padding:34px 40px;
+    box-shadow:0 30px 80px rgba(0,0,0,.45);display:none;animation:in .45s ease
+  }
+  .slide.active{display:block}
+  @keyframes in{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  .kicker{color:var(--accent2);font-weight:700;font-size:13px;letter-spacing:.14em;text-transform:uppercase}
+  h1{font-size:34px;margin:.2em 0 .1em}
+  h2{font-size:26px;margin:.1em 0 .35em}
+  p.lead{color:var(--muted);font-size:18px;margin:.2em 0 1em}
+  ul{margin:.4em 0 0;padding-left:0;list-style:none}
+  li{padding:8px 0 8px 30px;position:relative;border-bottom:1px dashed #1c2742}
+  li:last-child{border-bottom:0}
+  li::before{content:"";position:absolute;left:4px;top:15px;width:9px;height:9px;border-radius:50%;
+    background:var(--accent);box-shadow:0 0 0 4px rgba(106,169,255,.15)}
+  code{background:#0c1322;border:1px solid var(--line);border-radius:6px;padding:1px 6px;color:#bcd0f5;font-size:.92em}
+  .tag{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px;margin-left:8px}
+  .tag.depth{background:rgba(106,169,255,.15);color:var(--depth)}
+  .tag.i2v{background:rgba(192,140,255,.15);color:var(--i2v)}
+  .tag.audio{background:rgba(126,224,192,.15);color:var(--audio)}
+  .two{display:grid;grid-template-columns:1.1fr .9fr;gap:26px;align-items:center}
+  .note{margin-top:14px;color:var(--warn);font-size:14px}
+  /* pipeline diagram */
+  .flow{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+  .node{flex:1 1 0;min-width:96px;text-align:center;padding:10px 8px;border-radius:12px;
+    background:#0d1526;border:1px solid var(--line);font-size:13px;color:var(--muted);transition:.2s}
+  .node .n{display:block;font-weight:700;color:var(--ink);font-size:13px}
+  .node.on{border-color:var(--accent);background:rgba(106,169,255,.12);color:#fff;transform:translateY(-2px)}
+  .arrow{align-self:center;color:#34507f}
+  footer.bar{
+    display:flex;align-items:center;gap:16px;padding:12px 26px;border-top:1px solid var(--line);
+    background:rgba(10,14,22,.6)
+  }
+  .dots{display:flex;gap:6px;flex-wrap:wrap}
+  .dot{width:9px;height:9px;border-radius:50%;background:#27324c;cursor:pointer}
+  .dot.on{background:var(--accent)}
+  .count{color:var(--muted);font-size:13px;min-width:64px}
+  .cc{max-width:62ch;color:var(--muted);font-size:13px;flex:1;min-height:1.4em}
+  .hint{color:#5e6c86;font-size:12px}
+  svg{max-width:100%;height:auto}
+</style>
+</head>
+<body>
+<div class="deck">
+  <header class="bar">
+    <div class="logo"><b>AutoHDR</b> · Photo‑to‑Video</div>
+    <div class="sub">Algorithm explainer — how a videographer's style is replayed on new photos</div>
+    <div class="spacer"></div>
+    <button id="play" class="primary">▶ Play narration</button>
+    <button id="auto" aria-pressed="true">Auto‑advance: on</button>
+    <button id="mute" aria-pressed="false">🔊 Voice</button>
+  </header>
+
+  <div class="stage" id="stage"></div>
+
+  <footer class="bar">
+    <button id="prev">‹ Prev</button>
+    <span class="count" id="count"></span>
+    <button id="next">Next ›</button>
+    <div class="dots" id="dots"></div>
+    <div class="spacer"></div>
+    <div class="cc" id="cc"></div>
+  </footer>
+</div>
+
+<script>
+/* ---- Slide content. Each slide: html + narration script. ---- */
+const STAGES = ["Capture","Classify","Slot","Grade","Render","Seam","Beats","Assemble"];
+function flow(active){
+  return `<div class="flow">` + STAGES.map((s,i)=>
+    `<div class="node ${i===active?'on':''}"><span class="n">${i+1}. ${s}</span></div>`+
+    (i<STAGES.length-1?`<span class="arrow">→</span>`:``)
+  ).join("") + `</div>`;
+}
+
+const slides = [
+{
+  html:`<div class="kicker">The problem</div>
+  <h1>Replay a pro's <em>style</em>, not just their footage</h1>
+  <p class="lead">Top real‑estate videographers have a recognizable signature — how the camera moves, the order of shots, the grade, the cut‑to‑music. We capture that signature once and replay it automatically on a brand‑new property's photos.</p>
+  <ul>
+    <li>Input: a folder of edited property <b>photos</b> + a <b>StyleSpec</b> (the captured style).</li>
+    <li>Output: a finished, beat‑synced, graded <b>video</b> — fully automated, no human in the loop.</li>
+    <li>The bet: it reads as the same videographer's work, just on a different house.</li>
+  </ul>`,
+  say:"Top real estate videographers have a recognizable signature: how the camera moves, the order of shots, the color grade, and how cuts land on the music. The goal of this system is to capture that style once, and then replay it automatically on a brand new property's photos. You feed in a folder of photos plus a style spec, and you get back a finished, beat-synced, graded video, with no human in the loop. The bet is that it reads as the same videographer's work, just on a different house."
+},
+{
+  html:`<div class="kicker">The pipeline</div>
+  <h2>Eight stages, one spine</h2>
+  ${flow(-1)}
+  <p class="lead" style="margin-top:18px">Everything flows through one data artifact — the <b>StyleSpec</b>. Capture writes it, generation reads it, assembly renders it. Each stage is a small, testable unit.</p>
+  <ul>
+    <li>Deterministic where possible (depth‑based motion), generative only where needed (hero shots).</li>
+    <li>Falls back gracefully: if the video model is unavailable, the pipeline still produces a complete reel.</li>
+  </ul>`,
+  say:"The pipeline has eight stages. Everything flows through one central data artifact called the StyleSpec: capture writes it, generation reads it, and assembly renders it. The design is deterministic wherever possible, and generative only where it's genuinely needed. It also degrades gracefully — if the video model is unavailable, the pipeline still produces a complete reel using the deterministic path."
+},
+{
+  html:`<div class="kicker">Stage 1 — the StyleSpec</div>
+  <h2>Style as portable data</h2>
+  <p class="lead">A reference reel is transcribed once into a JSON StyleSpec — the reusable recipe.</p>
+  <div class="two">
+    <ul>
+      <li>Ordered <b>shots</b>: room type, camera movement, duration.</li>
+      <li>A <b>song</b> and a beat‑cut cadence.</li>
+      <li>A <b>grade reference</b> for the look.</li>
+      <li>Each movement declares which engine renders it.</li>
+    </ul>
+    <div><pre style="margin:0"><code style="display:block;padding:14px;line-height:1.5">{
+ "shots":[
+  {"room":"living",
+   "move":"dolly_in","dur":3.5},
+  {"room":"kitchen",
+   "move":"truck_right"},
+  {"room":"living",
+   "move":"orbit"}
+ ],
+ "song":"track.wav",
+ "beat_cut_every_n":4
+}</code></pre></div>
+  </div>`,
+  say:"Stage one is the StyleSpec itself. A reference reel is transcribed once into a JSON document — the reusable recipe. It holds an ordered list of shots, each with a room type, a camera movement, and a duration; the song and how often to cut to the beat; and a grade reference for the look. Crucially, each movement declares which render engine should produce it."
+},
+{
+  html:`<div class="kicker">Stage 2 — classify</div>
+  <h2>What room is each photo?</h2>
+  ${flow(1)}
+  <p class="lead" style="margin-top:16px">Every input photo is labeled by room or subject with a vision model.</p>
+  <ul>
+    <li>Fixed label set: exterior, entry, living, kitchen, dining, primary&nbsp;bed, bath, detail, aerial.</li>
+    <li>Returns the top label plus a confidence per photo.</li>
+    <li>This is what lets the style map onto a house it has never seen.</li>
+  </ul>`,
+  say:"Stage two is classification. Every input photo is labeled by room or subject using a vision model — exterior, entry, living, kitchen, dining, primary bedroom, bathroom, detail, or aerial — with a confidence score. This semantic understanding is what lets a captured style map onto a house it has never seen before."
+},
+{
+  html:`<div class="kicker">Stage 3 — slot</div>
+  <h2>Map photos onto the shot list</h2>
+  ${flow(2)}
+  <p class="lead" style="margin-top:16px">For each shot in order, pick the best‑matching photo by room type.</p>
+  <ul>
+    <li>Highest‑confidence unused photo of the right room wins.</li>
+    <li>Missing a room the style wants? <b>Substitute</b> a nearest category or <b>repeat</b> — deterministically.</li>
+    <li>A slot is <b>never left empty</b>, so the reel always has the style's full shot count.</li>
+  </ul>`,
+  say:"Stage three is slotting. For each shot in the style's order, the system picks the best matching photo by room type — the highest-confidence unused photo of the right room. If the property is missing a room the style wants, it substitutes a nearest category or repeats a photo, but always deterministically. A slot is never left empty, so the output always has the style's full shot count and pacing."
+},
+{
+  html:`<div class="kicker">Stage 4 — grade</div>
+  <h2>Match the cinematic look</h2>
+  ${flow(3)}
+  <p class="lead" style="margin-top:16px">Each slotted photo is graded toward the reference look <em>before</em> any motion.</p>
+  <ul>
+    <li>A single stateless image‑edit call per photo (Gemini 2.5 Flash Image).</li>
+    <li>Conditioned on the StyleSpec's grade‑reference frame.</li>
+    <li>A cheap luminance/chroma sanity check guards against gross failures.</li>
+  </ul>`,
+  say:"Stage four is grading. Each slotted photo is pushed toward the reference look before any motion is applied, using a single stateless image-edit call per photo, conditioned on the style's grade-reference frame. A cheap luminance and chroma sanity check guards against gross failures, so a bad grade doesn't silently flow downstream."
+},
+{
+  html:`<div class="kicker">Stage 5 — render (the router)</div>
+  <h2>The right engine per movement</h2>
+  <p class="lead">Each shot's movement decides how it's rendered.</p>
+  <div class="two">
+    <div>${pipeRouter()}</div>
+    <ul>
+      <li><span class="tag depth">2.5D depth‑warp</span> smooth, linear moves — deterministic, no AI drift.</li>
+      <li><span class="tag i2v">image‑to‑video</span> moves needing real parallax or organic motion (orbit, reveal).</li>
+      <li>No video‑model access? The router <b>falls back</b> to depth‑warp.</li>
+    </ul>
+  </div>`,
+  say:"Stage five is rendering, and the heart of it is a router. Each shot's movement type decides how it gets rendered. Smooth, linear moves — dollies, trucks, push-ins — go to a deterministic 2.5D depth-warp engine that can't hallucinate. Movements that need genuine parallax or organic motion, like an orbit or a reveal, go to an image-to-video model. And if the video model isn't available, the router quietly falls back to depth-warp so the reel is still complete."
+},
+{
+  html:`<div class="kicker">Stage 5a — depth‑warp <span class="tag depth">2.5D</span></div>
+  <h2>Fake a camera move from one still</h2>
+  <ul>
+    <li>Estimate a <b>depth map</b> for the photo (Depth Anything V2).</li>
+    <li><b>Backward‑map</b> each frame: every pixel samples the source, offset by depth × camera motion.</li>
+    <li>Inpaint the small holes the move opens up; cap parallax at 2–5% so it never tears.</li>
+    <li><span class="note" style="margin:0">Lesson learned: thin legs shear on <em>lateral</em> moves — so thin‑furniture shots use <b>axial</b> (dolly/push) moves, which keep verticals straight.</span></li>
+  </ul>`,
+  say:"Let's zoom into the depth-warp engine. It estimates a depth map for the photo, then for each frame it backward-maps every pixel — sampling the source image offset by depth times the camera motion. The small gaps the move opens are inpainted, and parallax is capped at two to five percent so it never tears. One lesson we learned the hard way: thin furniture legs shear on lateral moves, so shots with thin furniture use axial dolly or push moves instead, which keep vertical lines straight."
+},
+{
+  html:`<div class="kicker">Stage 5b — image‑to‑video <span class="tag i2v">hero shots</span></div>
+  <h2>Generative motion where it counts</h2>
+  ${flow(4)}
+  <p class="lead" style="margin-top:16px">A few signature shots get real generated motion.</p>
+  <ul>
+    <li>The graded frame is uploaded and sent to Kling (via fal.ai) as the start frame.</li>
+    <li>A camera‑intent prompt drives the move; the job is polled until the clip is ready.</li>
+    <li>Used sparingly — it's slower and costs per clip — for orbits, reveals, organic motion.</li>
+  </ul>`,
+  say:"For a few signature shots, the system reaches for real generated motion. The graded frame is uploaded and sent to an image-to-video model — Kling, through fal.ai — as the starting frame, with a camera-intent prompt driving the move. The job is polled until the clip is ready. This path is used sparingly, because it's slower and costs money per clip, so it's reserved for orbits, reveals, and other organic motion the deterministic engine can't fake."
+},
+{
+  html:`<div class="kicker">Stage 6 — seam‑match</div>
+  <h2>Make two engines look like one camera</h2>
+  ${flow(5)}
+  <p class="lead" style="margin-top:16px">Depth‑warp and generated clips must cut together invisibly.</p>
+  <ul>
+    <li>Normalize every clip to a common resolution, aspect ratio, and frame rate.</li>
+    <li>Apply a shared grade LUT so color matches across engines.</li>
+    <li>Add a touch of motion blur to deterministic clips to match generated motion character.</li>
+  </ul>`,
+  say:"Stage six is seam-matching. Because two different engines produce the clips, they have to cut together invisibly. So every clip is normalized to a common resolution, aspect ratio, and frame rate; a shared color LUT is applied so the grade matches across engines; and a touch of motion blur is added to the deterministic clips to match the motion character of the generated ones."
+},
+{
+  html:`<div class="kicker">Stage 7 — beat grid <span class="tag audio">audio</span></div>
+  <h2>Find where the cuts land</h2>
+  ${flow(6)}
+  <p class="lead" style="margin-top:16px">The song drives the edit's rhythm.</p>
+  <ul>
+    <li>Detect tempo and beat times in the track (librosa).</li>
+    <li>Place a cut every N beats — the cadence the StyleSpec captured.</li>
+    <li>Snap each shot's duration to whole frames so cuts land cleanly on the beat.</li>
+  </ul>`,
+  say:"Stage seven builds the beat grid. The song drives the rhythm of the edit. The system detects the tempo and beat times in the track, then places a cut every N beats — the cadence the StyleSpec captured from the reference reel. Each shot's duration is snapped to whole frames so the cuts land cleanly on the beat."
+},
+{
+  html:`<div class="kicker">Stage 8 — assemble</div>
+  <h2>Cut it together to the music</h2>
+  ${flow(7)}
+  <p class="lead" style="margin-top:16px">Trim, transition, concatenate, and mux the song.</p>
+  <ul>
+    <li>Trim each clip to its beat‑grid slot.</li>
+    <li><b>Motion‑matched transitions</b>: a truck‑left hands off with a slide‑left, a push‑in with a smooth dissolve — the camera appears to carry into the next room.</li>
+    <li>Concatenate in shot order and mux the song → final MP4.</li>
+  </ul>`,
+  say:"Stage eight is assembly. Each clip is trimmed to its slot on the beat grid, then stitched together with motion-matched transitions — a truck-left hands off with a slide-left, a push-in with a smooth dissolve — so the camera appears to carry through into the next room. The clips are concatenated in shot order and the song is muxed in, producing the final MP4."
+},
+{
+  html:`<div class="kicker">End to end</div>
+  <h1>Photos in → a creator's reel out</h1>
+  ${flow(-1)}
+  <p class="lead" style="margin-top:18px">The same StyleSpec, run on any property, yields a video in that creator's style.</p>
+  <ul>
+    <li>Deterministic core + selective generative motion = consistent, controllable output.</li>
+    <li>One portable recipe replays across unlimited properties.</li>
+    <li>Verified by a forced‑choice eval: does it read as the same videographer's style?</li>
+  </ul>`,
+  say:"And that's the algorithm end to end: photos go in, and a reel in the creator's style comes out. A deterministic core, plus selective generative motion, gives consistent and controllable output. One portable recipe replays across unlimited properties. And success is judged the only way that really matters: a forced-choice eval — does the generated reel read as the same videographer's style? Thanks for watching."
+}
+];
+
+function pipeRouter(){
+  return `<svg viewBox="0 0 320 210" role="img" aria-label="movement router">
+   <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+     <path d="M0,0 L6,3 L0,6 Z" fill="#34507f"/></marker></defs>
+   <rect x="96" y="84" width="128" height="42" rx="10" fill="#0d1526" stroke="#3a6fd0"/>
+   <text x="160" y="110" fill="#e8edf6" font-size="13" text-anchor="middle" font-weight="700">movement router</text>
+   <line x1="160" y1="84" x2="80" y2="44" stroke="#34507f" marker-end="url(#a)"/>
+   <line x1="160" y1="126" x2="80" y2="166" stroke="#34507f" marker-end="url(#a)"/>
+   <rect x="6" y="22" width="150" height="40" rx="10" fill="rgba(106,169,255,.12)" stroke="#6aa9ff"/>
+   <text x="81" y="46" fill="#6aa9ff" font-size="12" text-anchor="middle" font-weight="700">2.5D depth‑warp</text>
+   <rect x="6" y="150" width="150" height="40" rx="10" fill="rgba(192,140,255,.12)" stroke="#c08cff"/>
+   <text x="81" y="174" fill="#c08cff" font-size="12" text-anchor="middle" font-weight="700">image‑to‑video</text>
+   <text x="245" y="100" fill="#9aa7bd" font-size="11">shot.move</text>
+   <text x="245" y="116" fill="#9aa7bd" font-size="11">→ engine</text>
+  </svg>`;
+}
+
+/* ---- Engine ---- */
+const stage=document.getElementById('stage');
+const dots=document.getElementById('dots');
+const cc=document.getElementById('cc');
+const count=document.getElementById('count');
+let idx=0, voiceOn=true, autoOn=true, started=false;
+
+slides.forEach((s,i)=>{
+  const el=document.createElement('div'); el.className='slide'; el.innerHTML=s.html; stage.appendChild(el);
+  const d=document.createElement('div'); d.className='dot'; d.onclick=()=>go(i); dots.appendChild(d);
+});
+const slideEls=[...document.querySelectorAll('.slide')];
+
+function render(){
+  slideEls.forEach((el,i)=>el.classList.toggle('active',i===idx));
+  [...dots.children].forEach((d,i)=>d.classList.toggle('on',i===idx));
+  count.textContent=`${idx+1} / ${slides.length}`;
+  cc.textContent = slides[idx].say;
+}
+function go(i){ idx=Math.max(0,Math.min(slides.length-1,i)); render(); if(started) speak(); }
+function next(){ if(idx<slides.length-1) go(idx+1); else stopVoice(); }
+function prev(){ go(idx-1); }
+
+/* ---- Narration (Web Speech API) ---- */
+let pickedVoice=null;
+function pickVoice(){
+  const vs=speechSynthesis.getVoices();
+  pickedVoice = vs.find(v=>/en[-_]US/i.test(v.lang)&&/(Google|Natural|Samantha|Aria|Jenny)/i.test(v.name))
+    || vs.find(v=>/^en/i.test(v.lang)) || vs[0] || null;
+}
+if('speechSynthesis' in window){ pickVoice(); speechSynthesis.onvoiceschanged=pickVoice; }
+
+function speak(){
+  if(!voiceOn || !('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(slides[idx].say);
+  if(pickedVoice) u.voice=pickedVoice;
+  u.rate=1.0; u.pitch=1.0;
+  u.onend=()=>{ if(autoOn && voiceOn && started) setTimeout(()=>{ if(autoOn) next(); }, 550); };
+  speechSynthesis.speak(u);
+}
+function stopVoice(){ if('speechSynthesis' in window) speechSynthesis.cancel(); }
+
+/* ---- Controls ---- */
+const playBtn=document.getElementById('play');
+playBtn.onclick=()=>{ started=true; playBtn.textContent='⟳ Restart'; voiceOn=true; setMute(false); speak(); };
+document.getElementById('next').onclick=()=>{ next(); };
+document.getElementById('prev').onclick=()=>{ prev(); };
+const autoBtn=document.getElementById('auto');
+autoBtn.onclick=()=>{ autoOn=!autoOn; autoBtn.setAttribute('aria-pressed',autoOn); autoBtn.textContent=`Auto‑advance: ${autoOn?'on':'off'}`; };
+const muteBtn=document.getElementById('mute');
+function setMute(m){ voiceOn=!m; muteBtn.setAttribute('aria-pressed',m); muteBtn.textContent= m?'🔇 Muted':'🔊 Voice'; if(m) stopVoice(); }
+muteBtn.onclick=()=>{ setMute(voiceOn); };
+
+window.addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight'||e.key===' '){e.preventDefault();next();}
+  else if(e.key==='ArrowLeft'){prev();}
+  else if(e.key==='Home'){go(0);}
+});
+window.addEventListener('beforeunload',stopVoice);
+
+render();
+</script>
+</body>
+</html>
