@@ -1,0 +1,11 @@
+{
+  "name": "smoke-test",
+  "song_path": "assets/song.wav",
+  "beat_cut_every_n": 4,
+  "fps": 24,
+  "shots": [
+    {"room_type": "exterior", "movement_type": "dolly_in", "duration_s": 3.0},
+    {"room_type": "living", "movement_type": "truck_left", "duration_s": 3.0},
+    {"room_type": "kitchen", "movement_type": "push_in", "duration_s": 3.0}
+  ]
+}

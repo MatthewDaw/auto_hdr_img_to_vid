@@ -1,6 +1,6 @@
 ---
 title: "feat: Reference-matched photo-to-video pipeline (base case)"
-status: active
+status: completed
 date: 2026-06-18
 type: feat
 origin: docs/brainstorms/2026-06-18-photo-to-video-base-case-requirements.md
