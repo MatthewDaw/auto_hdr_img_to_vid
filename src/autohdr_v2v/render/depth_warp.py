@@ -180,15 +180,18 @@ class DepthWarpRenderer:
         model: str = "depth-anything/Depth-Anything-V2-Small-hf",
         parallax_cap: float = DEFAULT_PARALLAX_CAP,
         fps: int = FPS,
-        depth_blur_frac: float = 0.015,
+        depth_blur_frac: float = 0.0,
     ) -> None:
         self.out_dir = out_dir
         self.cache_dir = cache_dir
         self.model = model
         self.parallax_cap = parallax_cap
         self.fps = fps
-        # Fraction of image width used as the depth-smoothing kernel size; tames
-        # tearing at thin-edge depth discontinuities. 0 disables smoothing.
+        # Optional depth smoothing (fraction of width). Off by default: it
+        # softens tearing at depth edges but *bends* thin rigid structures
+        # (table legs) on lateral moves, which usually looks worse. The real
+        # mitigation for thin-foreground content is an axial move (dolly/push),
+        # which doesn't shear verticals; the movement router should prefer that.
         self.depth_blur_frac = depth_blur_frac
         self._depth_pipeline = None  # lazily constructed
 
