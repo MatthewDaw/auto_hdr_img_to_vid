@@ -180,12 +180,16 @@ class DepthWarpRenderer:
         model: str = "depth-anything/Depth-Anything-V2-Small-hf",
         parallax_cap: float = DEFAULT_PARALLAX_CAP,
         fps: int = FPS,
+        depth_blur_frac: float = 0.015,
     ) -> None:
         self.out_dir = out_dir
         self.cache_dir = cache_dir
         self.model = model
         self.parallax_cap = parallax_cap
         self.fps = fps
+        # Fraction of image width used as the depth-smoothing kernel size; tames
+        # tearing at thin-edge depth discontinuities. 0 disables smoothing.
+        self.depth_blur_frac = depth_blur_frac
         self._depth_pipeline = None  # lazily constructed
 
     # -- depth estimation -------------------------------------------------- #
@@ -275,6 +279,14 @@ class DepthWarpRenderer:
         # Neutralize glass/mirror regions in the depth so they hold still.
         glass = self._glass_mask(image)
         depth = np.where(glass > 0, float(depth.mean()), depth).astype(np.float32)
+
+        # Soften sharp depth discontinuities (e.g. thin furniture legs against a
+        # far floor). A hard disparity jump makes backward-mapping smear/duplicate
+        # the foreground edge; blurring the displacement field turns that tear
+        # into a gentle, unnoticeable stretch. Kernel scales with image width.
+        if self.depth_blur_frac > 0:
+            k = max(3, int(w * self.depth_blur_frac) | 1)
+            depth = cv2.GaussianBlur(depth, (k, k), 0)
 
         base_x, base_y = np.meshgrid(
             np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32)

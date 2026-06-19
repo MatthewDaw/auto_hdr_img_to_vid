@@ -155,6 +155,7 @@ def _install_fake_cv2(monkeypatch, writer):
     )
     cv2.dilate = lambda src, kernel, iterations=1: src
     cv2.inpaint = lambda img, mask, r, flag: img
+    cv2.GaussianBlur = lambda src, ksize, sigma: src
     cv2.VideoWriter_fourcc = lambda *a: 0
     cv2.VideoWriter = lambda *a, **k: writer
 
