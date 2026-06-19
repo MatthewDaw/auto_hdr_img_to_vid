@@ -202,9 +202,18 @@ def test_request_carries_negative_prompt_and_duration(tmp_path, fake_requests):
     model, args = client.submitted[0]
     assert model == i2v_fal.DEFAULT_MODEL
     assert args["negative_prompt"] == NEGATIVE_PROMPT == "blur, distort, shaky"
-    assert args["duration"] == "6"
+    # Kling only accepts '5' or '10'; 6.0s snaps to '5'.
+    assert args["duration"] == "5"
     assert args["aspect_ratio"] == "9:16"
     assert args["prompt"] == prompt_for("sky_hyperlapse")
+
+
+def test_kling_duration_snaps_to_valid_values():
+    assert i2v_fal._kling_duration(4.0) == "5"
+    assert i2v_fal._kling_duration(5.0) == "5"
+    assert i2v_fal._kling_duration(7.5) == "5"
+    assert i2v_fal._kling_duration(8.0) == "10"
+    assert i2v_fal._kling_duration(10.0) == "10"
 
 
 # --------------------------------------------------------------------------- #

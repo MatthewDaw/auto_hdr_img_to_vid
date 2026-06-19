@@ -62,6 +62,16 @@ class I2VRenderError(RuntimeError):
     """Raised on any I2V failure so the router (U5) can fall back to depth-warp."""
 
 
+def _kling_duration(duration_s: float) -> str:
+    """Snap a shot duration to a Kling-accepted value ('5' or '10').
+
+    Kling v2.1 only accepts these two clip lengths. The generated clip is
+    trimmed to the actual beat-grid slot during assembly, so picking the
+    nearest valid length (>= the request when close) is safe.
+    """
+    return "5" if duration_s <= 7.5 else "10"
+
+
 def prompt_for(movement_type: str) -> str:
     """Return the camera-control prompt template for an I2V movement type.
 
@@ -135,7 +145,7 @@ class FalKlingRenderer:
             arguments = {
                 "image_url": image_url,
                 "prompt": prompt,
-                "duration": str(int(round(shot.duration_s))),
+                "duration": _kling_duration(shot.duration_s),
                 "aspect_ratio": self._aspect_ratio,
                 "negative_prompt": NEGATIVE_PROMPT,
             }
